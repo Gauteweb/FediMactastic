@@ -161,7 +161,8 @@ struct ThemePickerDialog: View {
                     }
                 }
             }
-            FontSizeSlider().padding(.top, 8)
+            BackgroundToggle().padding(.top, 8)
+            FontSizeSlider().padding(.top, 4)
         }
     }
 
@@ -175,6 +176,22 @@ struct ThemePickerDialog: View {
         .padding(6)
         .background(c.bg.color)
         .pBorder(c.border.color)
+    }
+}
+
+/// Bryter for bakgrunnsbildet. Endringen vises med en gang bak dialogen.
+private struct BackgroundToggle: View {
+    var body: some View {
+        let tm = ThemeManager.shared
+        VStack(alignment: .leading, spacing: 8) {
+            PDivider(color: PT.border.opacity(0.5))
+            Toggle(isOn: Binding(get: { tm.showBackground }, set: { tm.showBackground = $0 })) {
+                Text(L("show_background")).bold().foregroundStyle(PT.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .tint(PT.link)
+        }
     }
 }
 

@@ -715,7 +715,7 @@ struct AppBackground: View {
     var body: some View {
         ZStack {
             PT.bg
-            if let img = Self.image {
+            if ThemeManager.shared.showBackground, let img = Self.image {
                 GeometryReader { geo in
                     Image(nsImage: img)
                         .resizable()
@@ -723,8 +723,8 @@ struct AppBackground: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                 }
+                PT.overlay
             }
-            PT.overlay
         }
         .ignoresSafeArea()
     }

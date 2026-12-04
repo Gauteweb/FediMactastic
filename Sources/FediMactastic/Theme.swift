@@ -129,6 +129,11 @@ final class ThemeManager {
     }() {
         didSet { UserDefaults.standard.set(fontScale, forKey: "font_scale") }
     }
+
+    /// Om bakgrunnsbildet vises bak feedene. Av gir bare temaets bakgrunnsfarge. Felles for alle brukere.
+    var showBackground: Bool = UserDefaults.standard.object(forKey: "show_background") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showBackground, forKey: "show_background") }
+    }
 }
 
 /// Fargene i det valgte temaet (tilsvarer PT i Android-appen).

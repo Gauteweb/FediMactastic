@@ -2,7 +2,8 @@
 
 macOS-utgaven av [Feditastic](https://github.com/Gauteweb/Feditastic), en klient for Fediverset
 (Pleroma, Akkoma, GoToSocial og Mastodon). Den har samme funksjoner og samme utseende som
-Android-appen: fem fargetemaer med skarpe hjørner og tynn kantlinje, bakgrunnsbildet med slør,
+Android-appen: fem fargetemaer med skarpe hjørner og tynn kantlinje, bakgrunnsbildet med slør
+(kan skrues av i temadialogen),
 toppfelt med fanerad under (Hjem · Bilder · Varsler · Søk · Profil · Skriv). Grensesnittet er på norsk
 (bokmål) når macOS bruker norsk, ellers på engelsk.
 
