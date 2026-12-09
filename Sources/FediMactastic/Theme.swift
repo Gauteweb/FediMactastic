@@ -34,7 +34,7 @@ struct PtColors: Equatable {
     /// Slør over bakgrunnsbildet, så teksten alltid er lesbar.
     var overlay: HexColor
     var light = false
-    /// Aktivt menypunkt i bunnmenyen.
+    /// Aktivt menypunkt i sidemenyen.
     var navActive: HexColor? = nil
     /// Bakgrunn for innlegg som svarer eller nevner meg: grønn, men blå i det grønne temaet.
     var mentionBg = HexColor(0xFF173D28)

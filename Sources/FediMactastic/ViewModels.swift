@@ -387,6 +387,29 @@ final class NotificationsModel {
         }
     }
 
+    /// Henter de nyeste varslene i bakgrunnen uten spinner eller feilmelding, og legger nye varsler øverst.
+    /// Brukes av den automatiske hentingen (en gang i timen og når man kommer tilbake til appen).
+    func refreshQuietly() {
+        guard !paging.refreshing, !paging.loading else { return }
+        let f = filter
+        refreshTask = Task {
+            guard let raw = try? await AppState.shared.api.notifications(maxId: nil, onlyMentions: f == .replies),
+                  !Task.isCancelled, f == filter, !paging.refreshing, !paging.loading
+            else { return }
+            let fresh = raw.filter { matches($0, f) }
+            if let first = items.first, let i = fresh.firstIndex(where: { $0.id == first.id }) {
+                // Bare de nye varslene legges til øverst; resten av listen og pagineringen beholdes
+                items = Array(fresh[..<i]) + items
+            } else {
+                // Tom liste, eller flere nye varsler enn én side: begynner listen på nytt
+                items = fresh
+                cursor = raw.last?.id
+                paging = Paging(endReached: raw.isEmpty)
+            }
+            newCount = countNew(items)
+        }
+    }
+
     func loadMore() {
         guard let from = cursor, !paging.loading, !paging.refreshing, !paging.endReached else { return }
         let f = filter

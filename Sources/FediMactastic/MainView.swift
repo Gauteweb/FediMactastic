@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Fanene i bunnmenyen, i samme rekkefølge som knappene.
+/// Fanene i sidemenyen, i samme rekkefølge som knappene.
 enum MainTab: Int, CaseIterable, Hashable {
     case home, media, notifications, search, profile
 
@@ -127,7 +127,7 @@ private struct StackEntry: Hashable {
     let route: Route
 }
 
-/// Hovedvinduet for en innlogget bruker: toppfelt, sidene og bunnmenyen.
+/// Hovedvinduet for en innlogget bruker: toppfelt, sidemenyen til venstre under det, og sidene.
 struct MainView: View {
     let auth: AuthModel
 
@@ -137,6 +137,12 @@ struct MainView: View {
     @ViewState private var healthAvailable = false
     @ViewState private var lastTap: (tab: MainTab, at: Date)?
     @ViewState private var width: CGFloat = 0
+    /// Når appen sist ble forlatt (en annen app ble aktiv).
+    @ViewState private var resignedAt: Date?
+
+    /// Varslene hentes automatisk så ofte, og når man kommer tilbake etter å ha vært borte minst `awayInterval`.
+    private let pollInterval: Duration = .seconds(3600)
+    private let awayInterval: TimeInterval = 10 * 60
 
     /// Vinduet er bredt nok til at varslene vises i en egen kolonne til høyre.
     private var wide: Bool { width >= wideThreshold }
@@ -144,35 +150,40 @@ struct MainView: View {
     /// Varselkolonnens andel av bredden.
     private let sideFraction: CGFloat = 0.3
     private var mainWidth: CGFloat { (width * (1 - sideFraction)).rounded() }
+    /// Bredden på sidemenyen til venstre.
+    private let railWidth: CGFloat = 56
 
     private var app: AppState { AppState.shared }
     private var state: AuthState { auth.state }
 
     var body: some View {
-        ZStack {
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        topBar
-                        tabRow
+        HStack(spacing: 0) {
+            // «Skriv nytt innlegg» dekker bare hovedkolonnen: varselkolonnen er fortsatt synlig
+            ZStack {
+                // Toppfeltet går helt ut til venstre kant, med sidemenyen under seg
+                VStack(spacing: 0) {
+                    topBar
+                    HStack(spacing: 0) {
+                        sideRail
+                        Rectangle().fill(PT.border).frame(width: 1)
                         content
                     }
-                    .frame(width: wide ? mainWidth : nil)
-                    if wide {
-                        Rectangle().fill(PT.border).frame(width: 1).ignoresSafeArea(edges: .top)
-                        notificationsPanel
+                }
+                if let args = nav.compose {
+                    ZStack {
+                        AppBackground()
+                        ComposeView(
+                            args: args, maxChars: state.maxChars, altLimit: state.altLimit,
+                            postFormats: state.postFormats, onClose: { nav.compose = nil }
+                        )
                     }
+                    .transition(.opacity)
                 }
             }
-            if let args = nav.compose {
-                ZStack {
-                    AppBackground()
-                    ComposeView(
-                        args: args, maxChars: state.maxChars, altLimit: state.altLimit,
-                        postFormats: state.postFormats, onClose: { nav.compose = nil }
-                    )
-                }
-                .transition(.opacity)
+            .frame(width: wide ? mainWidth : nil)
+            if wide {
+                Rectangle().fill(PT.border).frame(width: 1).ignoresSafeArea(edges: .top)
+                notificationsPanel
             }
         }
         .environment(\.linkHandler, linkHandler)
@@ -188,6 +199,21 @@ struct MainView: View {
         // I brede vinduer regnes varslene som sett når man går over til en annen app
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             if wide { notificationsModel.markSeen() }
+            resignedAt = Date()
+        }
+        // Tilbake etter å ha vært borte en stund: henter varslene i bakgrunnen
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if let at = resignedAt, Date().timeIntervalSince(at) >= awayInterval {
+                notificationsModel.refreshQuietly()
+            }
+            resignedAt = nil
+        }
+        // Henter varslene i bakgrunnen ved oppstart (så prikken på bjella stemmer) og deretter en gang i timen
+        .task(id: state.activeKey) {
+            while !Task.isCancelled {
+                notificationsModel.refreshQuietly()
+                try? await Task.sleep(for: pollInterval)
+            }
         }
         .task(id: state.activeKey) { listsModel.refresh() }
         // Ikke alle Pleroma-tjenere har helsesjekken slått på: knappen vises bare når den svarer med en status
@@ -203,7 +229,7 @@ struct MainView: View {
     }
 
     private var notificationsVisible: Bool {
-        nav.compose == nil && (wide || (nav.tab == .notifications && nav.top == nil))
+        wide || (nav.compose == nil && nav.tab == .notifications && nav.top == nil)
     }
 
     private var notificationsModel: NotificationsModel {
@@ -577,39 +603,35 @@ struct MainView: View {
                 openProfile: { nav.push(.account($0.id)) }
             )
             .environment(\.signalScope, .side)
-            .environment(\.screenActive, nav.compose == nil)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: Fanerad
+    // MARK: Sidemeny
 
-    /// Fanerad under toppfeltet, på linje med «Alle / Svar» i varselkolonnen:
+    /// Loddrett meny langs venstre kant, ovenfra og ned:
     /// Hjem · Bilder · Varsler · Søk · Profil · Skriv – bare symbolene, uten bokser.
-    private var tabRow: some View {
+    private var sideRail: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                navItem(.home)
-                navItem(.media)
-                if !wide { navItem(.notifications) }
-                navItem(.search)
-                navItem(.profile)
-                Button { nav.compose = ComposeArgs() } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 19))
-                        .foregroundStyle(PT.link)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(L("nav_compose"))
-                .accessibilityLabel(L("nav_compose"))
+            navItem(.home)
+            navItem(.media)
+            if !wide { navItem(.notifications) }
+            navItem(.search)
+            navItem(.profile)
+            Button { nav.compose = ComposeArgs() } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 19))
+                    .foregroundStyle(PT.link)
+                    .frame(width: railWidth, height: 50)
+                    .contentShape(Rectangle())
             }
-            .frame(maxWidth: contentMaxWidth)
-            .frame(height: 50)
-            .frame(maxWidth: .infinity)
-            PDivider()
+            .buttonStyle(.plain)
+            .help(L("nav_compose"))
+            .accessibilityLabel(L("nav_compose"))
+            Spacer(minLength: 0)
         }
+        .frame(width: railWidth)
+        .frame(maxHeight: .infinity)
         .background(PT.fg.opacity(0.92))
     }
 
@@ -619,16 +641,26 @@ struct MainView: View {
             Image(systemName: t.icon)
                 .font(.system(size: 19))
                 .foregroundStyle(selected ? PT.link : PT.muted)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Strek under valgt fane
-                .overlay(alignment: .bottom) {
-                    if selected { Rectangle().fill(PT.link).frame(width: 28, height: 3) }
+                .frame(width: railWidth, height: 50)
+                // Strek langs venstre kant ved valgt fane
+                .overlay(alignment: .leading) {
+                    if selected { Rectangle().fill(PT.link).frame(width: 3, height: 28) }
+                }
+                // Prikk på bjella når det har kommet nye varsler
+                .overlay {
+                    if t == .notifications && notificationsModel.newCount > 0 {
+                        Circle().fill(PT.red)
+                            .frame(width: 8, height: 8)
+                            .offset(x: 9, y: -9)
+                    }
                 }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(t.label)
         .accessibilityLabel(t.label)
+        .accessibilityValue(t == .notifications && notificationsModel.newCount > 0
+            ? Lp("new_notifications", notificationsModel.newCount) : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
