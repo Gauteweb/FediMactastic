@@ -409,7 +409,22 @@ private final class HtmlBuilder {
 
 private let voidTags: Set<String> = ["br", "hr", "img"]
 
-func parseHtml(_ html: String) -> ParsedHtml {
+/// Blokktagger som viser at HTML-en selv bestemmer linjene.
+private let blockMarkup = re("<(p|br|pre|div|li|blockquote)\\b", .caseInsensitive)
+
+/// Pixelfed sender bio og bildetekster som HTML med vanlige linjeskift (\n) i stedet for <br> og <p>.
+/// Uten blokktagger i det hele tatt gjøres linjeskiftene om til <br>, så de ikke slås sammen til mellomrom.
+func plainNewlinesToBreaks(_ html: String) -> String {
+    let trimmed = html.trimmingCharacters(in: .whitespacesAndNewlines)
+    // rangeOfCharacter: «\r\n» er ett tegn i Swift, så contains("\n") ville ikke funnet det
+    guard trimmed.rangeOfCharacter(from: .newlines) != nil, blockMarkup.firstMatch(in: trimmed, range: NSRange(location: 0, length: (trimmed as NSString).length)) == nil else {
+        return html
+    }
+    return trimmed.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "<br>")
+}
+
+func parseHtml(_ source: String) -> ParsedHtml {
+    let html = plainNewlinesToBreaks(source)
     let b = HtmlBuilder()
     let ns = html as NSString
     var last = 0

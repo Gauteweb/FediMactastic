@@ -192,8 +192,8 @@ final class AccountModel {
     let accountId: String
     var account: Account?
     var relationship: Relationship?
-    /// «Kun media»: bare brukerens egne innlegg med bilde eller video.
-    var mediaOnly = false
+    /// «Kun media»: bare brukerens egne innlegg med bilde eller video. Alltid på for Pixelfed, som bare har bildeinnlegg.
+    var mediaOnly = AppState.shared.store.isPixelfed
     /// Mine lister og hvilke av dem kontoen ligger i (nil til de er hentet).
     var lists: ListMembership?
     @ObservationIgnored var feed: FeedModel!

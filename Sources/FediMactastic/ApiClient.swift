@@ -12,6 +12,25 @@ func urlEncode(_ s: String) -> String {
     return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
 }
 
+/// Sammenligner ID-er som tall når de er det (kortere = eldre), ellers som tekst. Gir true når [a] er eldre enn [b].
+func idLess(_ a: String, _ b: String) -> Bool {
+    let digits: (String) -> Bool = { !$0.isEmpty && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }
+    if a.count != b.count && digits(a) && digits(b) { return a.count < b.count }
+    return a < b
+}
+
+/// Fletter sider fra flere tidslinjer (nyeste først) til én, uten dubletter. En side med [limit]
+/// innlegg kan ha flere eldre innlegg på serveren, så resultatet stopper ved det nyeste av de
+/// siste innleggene på slike sider. Da blir det ingen hull når neste side hentes fra det siste innlegget.
+func mergeNewest(_ pages: [[Status]], limit: Int) -> [Status] {
+    let cutoff = pages.filter { $0.count >= limit }.compactMap { $0.last?.id }.max(by: idLess)
+    var seen = Set<String>()
+    return pages.joined()
+        .filter { seen.insert($0.id).inserted }
+        .filter { s in cutoff.map { !idLess(s.id, $0) } ?? true }
+        .sorted { idLess($1.id, $0.id) }
+}
+
 /// Tynn klient mot Mastodon-kompatibelt API (Pleroma, Akkoma, GoToSocial, Mastodon …).
 /// Instansen leses fra [SessionStore], så samme klient fungerer mot alle instanser.
 @MainActor
@@ -61,8 +80,10 @@ final class ApiClient {
         return data
     }
 
+    /// Mastodon og Pleroma sender feilen i «error», Pixelfed (Laravel) i «message».
     private func errorMessage(_ data: Data) -> String? {
-        (try? J.parse(data))?["error"].string
+        guard let j = try? J.parse(data) else { return nil }
+        return j["error"].string ?? j["message"].string
     }
 
     private func get(_ path: String) async throws -> J {
@@ -223,8 +244,37 @@ final class ApiClient {
         try await get(withPaging("/api/v1/timelines/list/\(urlEncode(listId))", maxId)).array.map(Status.init)
     }
 
-    func tagTimeline(_ tag: String, maxId: String?) async throws -> [Status] {
-        try await get(withPaging("/api/v1/timelines/tag/\(urlEncode(tag))", maxId)).array.map(Status.init)
+    /// [onlyMedia] (Pixelfed): bare innlegg med bilder eller video.
+    func tagTimeline(_ tag: String, maxId: String?, onlyMedia: Bool = false) async throws -> [Status] {
+        let path = "/api/v1/timelines/tag/\(urlEncode(tag))" + (onlyMedia ? "?only_media=true" : "")
+        return try await get(withPaging(path, maxId)).array.map(Status.init)
+    }
+
+    /// Innlegg med minst én av [tags] (den samlede emneknagg-feeden): `/timelines/tag/første?any[]=resten`,
+    /// som både Pleroma og Mastodon støtter. [onlyMedia]: bare innlegg med vedlegg.
+    func tagsTimeline(_ tags: [String], maxId: String?, onlyMedia: Bool = false) async throws -> [Status] {
+        guard let first = tags.first else { return [] }
+        if store.isPixelfed && tags.count > 1 {
+            // Pixelfed overser any[]: hent hver emneknagg for seg og flett sidene
+            let pages = try await withThrowingTaskGroup(of: [Status].self) { group in
+                for tag in tags {
+                    group.addTask { try await self.tagTimeline(tag, maxId: maxId, onlyMedia: onlyMedia) }
+                }
+                var out: [[Status]] = []
+                for try await page in group { out.append(page) }
+                return out
+            }
+            return mergeNewest(pages, limit: 20)
+        }
+        let params = tags.dropFirst().map { "any%5B%5D=\(urlEncode($0))" } + (onlyMedia ? ["only_media=true"] : [])
+        let path = "/api/v1/timelines/tag/\(urlEncode(first))" + (params.isEmpty ? "" : "?" + params.joined(separator: "&"))
+        return try await get(withPaging(path, maxId)).array.map(Status.init)
+    }
+
+    /// Pixelfeds «Discover»: de mest likte offentlige bildeinnleggene på instansen siste døgn,
+    /// måned eller år ([range] = daily, monthly eller yearly). Høyst 30 innlegg, uten sider.
+    func pixelfedTrending(_ range: String) async throws -> [Status] {
+        try await get("/api/v1.1/discover/posts/trending?range=\(urlEncode(range))").array.map(Status.init)
     }
 
     /// [type] er «accounts» eller «hashtags». [resolve] ber tjeneren slå opp eksterne brukere.

@@ -1,10 +1,10 @@
 # FediMactastic
 
 macOS-utgaven av [Feditastic](https://github.com/Gauteweb/Feditastic), en klient for Fediverset
-(Pleroma, Akkoma, GoToSocial og Mastodon). Den har samme funksjoner og samme utseende som
+(Pleroma, Akkoma, GoToSocial, Mastodon og Pixelfed). Den har samme funksjoner og samme utseende som
 Android-appen: fem fargetemaer med skarpe hjørner og tynn kantlinje, bakgrunnsbildet med slør
 (kan skrues av i temadialogen),
-toppfelt med sidemeny under langs venstre kant (Hjem · Bilder · Varsler · Søk · Profil · Skriv, ovenfra og ned). Grensesnittet er på norsk
+toppfelt med sidemeny under langs venstre kant (Hjem · Bilder · Emneknagger · Varsler · Søk · Profil · Skriv, ovenfra og ned). Grensesnittet er på norsk
 (bokmål) når macOS bruker norsk, ellers på engelsk.
 
 ![FediMactastic med lokal feed til venstre og varsler i egen kolonne til høyre](docs/FediMactastic.jpg)
@@ -46,6 +46,12 @@ push-varsler/timesoppsummering:
 - Tidslinjer: Hjem, lokal feed, fødererte innlegg og egne lister (velg i «Hjem ▾»), emneknagger,
   tråder, profiler med felt, roller, bot-merke, «Alle innlegg / Kun media», følg og lister.
 - Fanen «Bilder»: bare innlegg med bilder/video, bildet først, flere bilder blas sidelengs.
+- Fanen «Emneknagger»: én samlet feed med innlegg fra emneknaggene du har lagt til med + øverst på
+  en emneknagg (− fjerner den igjen), med «Alle innlegg / Kun media». «Om» viser emneknaggene i feeden.
+  Emneknaggene lagres per bruker.
+- Pixelfed: «Bilder» er startsiden i stedet for «Hjem», fanen «Discover» viser populære innlegg
+  (i dag, måned, i år), emneknagger og profiler vises som bilde-feed, ingen lister, og nye innlegg
+  må ha minst ett bilde eller en video.
 - Kort med lenkeforhåndsvisning, avstemninger, innholdsvarsel, «Vis alt» for lange innlegg,
   «via <app>», grønn bakgrunn for svar og omtaler til deg, egendefinerte emojier og animerte GIF-er.
 - Svar, del, favoritt, bokmerke, kopier lenke, åpne i nettleser, rediger, slett og fremhev på profilen.

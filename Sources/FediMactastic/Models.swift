@@ -78,6 +78,10 @@ struct Account: Hashable, Identifiable {
 
     var name: String { displayName.trimmingCharacters(in: .whitespaces).isEmpty ? username : displayName }
 
+    /// Har brukeren et eget toppbilde? Pixelfed og Mastodon sender en plassholder
+    /// (…/headers/missing.png) når det ikke finnes noe.
+    var hasHeader: Bool { !header.isEmpty && !header.hasSuffix("/missing.png") }
+
     init(_ j: J) {
         id = j["id"].str()
         username = j["username"].str()
@@ -369,6 +373,9 @@ struct InstanceInfo {
 
     /// Pleroma (eller en forgrening som Akkoma), ikke Mastodon e.l.
     var isPleroma: Bool { hasPleromaBlock || version.lowercased().contains("pleroma") }
+
+    /// Pixelfed oppgir f.eks. «3.5.3 (compatible; Pixelfed 0.15.2)».
+    var isPixelfed: Bool { version.lowercased().contains("pixelfed") }
 
     init(_ j: J) {
         title = j["title"].str()

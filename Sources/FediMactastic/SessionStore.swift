@@ -20,8 +20,12 @@ struct SavedAccount: Codable, Identifiable, Equatable {
     var lastSeenNotification: String?
     /// Om instansen er Pleroma; nil til det er sjekket.
     var isPleroma: Bool?
+    /// Om instansen er Pixelfed (bildedeling: «Bilder» i stedet for «Hjem», ingen lister); nil til det er sjekket.
+    var isPixelfed: Bool?
     /// Fargetemaet brukeren har valgt; nil = sist valgte tema i appen.
     var theme: String?
+    /// Emneknaggene i den samlede emneknagg-feeden (uten «#»), i rekkefølgen de ble lagt til.
+    var feedTags: [String] = []
 
     var id: String { key }
 
@@ -51,7 +55,9 @@ struct SavedAccount: Codable, Identifiable, Equatable {
         features = try c.decodeIfPresent([String].self, forKey: .features) ?? []
         lastSeenNotification = try c.decodeIfPresent(String.self, forKey: .lastSeenNotification)
         isPleroma = try c.decodeIfPresent(Bool.self, forKey: .isPleroma)
+        isPixelfed = try c.decodeIfPresent(Bool.self, forKey: .isPixelfed)
         theme = try c.decodeIfPresent(String.self, forKey: .theme)
+        feedTags = try c.decodeIfPresent([String].self, forKey: .feedTags) ?? []
     }
 
     /// «navn@instans», også for lokale brukere der instansen ikke står i acct.
@@ -141,6 +147,13 @@ final class SessionStore {
 
     var instance: String? { active?.instance }
     var token: String? { active?.token }
+    /// Emneknaggene i den samlede emneknagg-feeden til den aktive brukeren.
+    var feedTags: [String] {
+        get { active?.feedTags ?? [] }
+        set { if let k = activeKey { updateAccount(k) { $0.feedTags = newValue } } }
+    }
+    /// Den aktive brukeren er på en Pixelfed-instans.
+    var isPixelfed: Bool { active?.isPixelfed == true }
 
     // MARK: Felles for alle brukere
 

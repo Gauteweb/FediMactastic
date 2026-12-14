@@ -3,12 +3,22 @@ import SwiftUI
 
 /// Fanene i sidemenyen, i samme rekkefølge som knappene.
 enum MainTab: Int, CaseIterable, Hashable {
-    case home, media, notifications, search, profile
+    case home, media, discover, tags, notifications, search, profile
+
+    /// Pixelfed handler om bilder: der er «Bilder» startsiden, «Hjem» vises ikke, og «Discover» (trender) er med.
+    static func tabs(pixelfed: Bool) -> [MainTab] {
+        allCases.filter { pixelfed ? $0 != .home : $0 != .discover }
+    }
+
+    /// Fanen som vises først.
+    static func start(pixelfed: Bool) -> MainTab { pixelfed ? .media : .home }
 
     var icon: String {
         switch self {
         case .home: return "house.fill"
         case .media: return "photo.fill"
+        case .discover: return "safari.fill"
+        case .tags: return "number"
         case .notifications: return "bell.fill"
         case .search: return "magnifyingglass"
         case .profile: return "person.fill"
@@ -19,6 +29,8 @@ enum MainTab: Int, CaseIterable, Hashable {
         switch self {
         case .home: return L("nav_home")
         case .media: return L("nav_media")
+        case .discover: return L("nav_discover")
+        case .tags: return L("menu_tags_feed")
         case .notifications: return L("nav_notifications")
         case .search: return L("nav_search")
         case .profile: return L("nav_profile")
@@ -59,13 +71,37 @@ let federatedFeed = "__federated__"
 @MainActor
 @Observable
 final class NavState {
-    var tab: MainTab = .home
+    var tab: MainTab
     var stacks: [MainTab: [Route]] = [:]
-    var visited: Set<MainTab> = [.home]
+    var visited: Set<MainTab>
     var compose: ComposeArgs?
     /// Valgt feed i «Hjem» og «Bilder», hver for seg (nil = vanlig hjemmetidslinje).
     var selectedListId: String?
     var mediaListId: String?
+    /// Tidsrommet i «Discover» (Pixelfed): daily, monthly eller yearly.
+    var discoverRange = "daily"
+    /// Emneknaggene i emneknagg-feeden (lagres per bruker; NavState lages på nytt ved brukerbytte).
+    var feedTags: [String]
+    /// «Kun media» i emneknagg-feeden (alltid på for Pixelfed).
+    var tagsMediaOnly = false
+
+    init(start: MainTab = .home) {
+        tab = start
+        visited = [start]
+        feedTags = AppState.shared.store.feedTags
+    }
+
+    func inFeed(_ tag: String) -> Bool {
+        feedTags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+    }
+
+    /// Legger [tag] til i eller fjerner den fra emneknagg-feeden.
+    func toggleFeedTag(_ tag: String, toast: Bool = true) {
+        let adding = !inFeed(tag)
+        feedTags = adding ? feedTags + [tag] : feedTags.filter { $0.caseInsensitiveCompare(tag) != .orderedSame }
+        AppState.shared.store.feedTags = feedTags
+        if toast { AppState.shared.toast(L(adding ? "tags_feed_added" : "tags_feed_removed", tag)) }
+    }
 
     var top: Route? { stacks[tab]?.last }
 
@@ -131,7 +167,7 @@ private struct StackEntry: Hashable {
 struct MainView: View {
     let auth: AuthModel
 
-    @ViewState private var nav = NavState()
+    @ViewState private var nav: NavState
     @ViewState private var cache = ModelCache()
     @ViewState private var listsModel = ListsModel()
     @ViewState private var healthAvailable = false
@@ -155,6 +191,13 @@ struct MainView: View {
 
     private var app: AppState { AppState.shared }
     private var state: AuthState { auth.state }
+    /// Fanene i sidemenyen for denne brukeren (Pixelfed: uten «Hjem», med «Discover»).
+    private var tabs: [MainTab] { MainTab.tabs(pixelfed: state.isPixelfed) }
+
+    init(auth: AuthModel) {
+        self.auth = auth
+        _nav = ViewState(initialValue: NavState(start: .start(pixelfed: auth.state.isPixelfed)))
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -194,7 +237,7 @@ struct MainView: View {
         })
         // Varslene har egen kolonne: fanen trengs ikke lenger
         .onChange(of: wide) { _, isWide in
-            if isWide && nav.tab == .notifications { nav.go(.home) }
+            if isWide && nav.tab == .notifications { nav.go(.start(pixelfed: state.isPixelfed)) }
         }
         // I brede vinduer regnes varslene som sett når man går over til en annen app
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
@@ -240,7 +283,7 @@ struct MainView: View {
         switch c {
         case .compose: if nav.compose == nil { nav.compose = ComposeArgs() }
         case .tab(.notifications) where wide: app.signal(scroll: true, refresh: true, scope: .side)
-        case .tab(let t): if nav.compose == nil { go(t) }
+        case .tab(let t): if nav.compose == nil && tabs.contains(t) { go(t) }
         case .refresh: app.signal(refresh: true)
         case .back: if nav.compose == nil { pop() }
         case nil: break
@@ -337,6 +380,34 @@ struct MainView: View {
             let key = nav.mediaListId ?? "home"
             let m = mediaModel(nav.mediaListId)
             StatusFeedView(model: m, actions: actions(m), emptyText: L("empty_media"), mediaCards: true).id(key)
+        case .discover:
+            let range = nav.discoverRange
+            let m = discoverModel(range)
+            StatusFeedView(model: m, actions: actions(m), emptyText: L("empty_discover"), mediaCards: true) {
+                HStack(spacing: 8) {
+                    ForEach([("daily", "discover_daily"), ("monthly", "discover_monthly"), ("yearly", "discover_yearly")], id: \.0) { r, label in
+                        PButton(text: L(label), filled: range == r, expand: true) { nav.discoverRange = r }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .id(range)
+        case .tags:
+            // Pixelfed viser alltid bildene; ellers velger man «Alle innlegg / Kun media»
+            let media = state.isPixelfed || nav.tagsMediaOnly
+            let tags = nav.feedTags
+            let m = tagsFeedModel(tags, media: media)
+            let empty = tags.isEmpty ? L("tags_feed_empty") : L(media ? "empty_media" : "empty_timeline")
+            StatusFeedView(model: m, actions: actions(m), emptyText: empty, mediaCards: media) {
+                if !state.isPixelfed {
+                    HStack(spacing: 8) {
+                        PButton(text: L("profile_all_posts"), filled: !media, expand: true) { nav.tagsMediaOnly = false }
+                        PButton(text: L("profile_media_only"), filled: media, expand: true) { nav.tagsMediaOnly = true }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            .id("\(media)|" + tags.joined(separator: ","))
         case .notifications:
             NotificationsView(
                 model: notificationsModel,
@@ -376,8 +447,21 @@ struct MainView: View {
                 onLogout: { auth.logout() }, onSwitchAccount: showSwitcher
             )
         case .tag(let tag):
-            let m = cache.get("tag_" + tag) { FeedModel { try await AppState.shared.api.tagTimeline(tag, maxId: $0) } }
-            StatusFeedView(model: m, actions: actions(m))
+            // Pixelfed: emneknaggen vises som bilde-feed, som i «Bilder»
+            let pixelfed = state.isPixelfed
+            let m = cache.get("tag_" + tag) {
+                let m = FeedModel { try await AppState.shared.api.tagTimeline(tag, maxId: $0, onlyMedia: pixelfed) }
+                if pixelfed {
+                    m.accept = { ($0.reblog ?? $0).hasVisualMedia }
+                    m.maxPages = { 5 }
+                }
+                return m
+            }
+            if pixelfed {
+                StatusFeedView(model: m, actions: actions(m), emptyText: L("empty_media"), mediaCards: true)
+            } else {
+                StatusFeedView(model: m, actions: actions(m))
+            }
         case .instanceAbout:
             InstanceAboutView(pleroma: state.isPleroma)
         case .chat:
@@ -413,6 +497,29 @@ struct MainView: View {
         }
     }
 
+    /// Den samlede emneknagg-feeden: innlegg med minst én av [tags]. Ny modell når emneknaggene endres.
+    private func tagsFeedModel(_ tags: [String], media: Bool) -> FeedModel {
+        let api = app.api
+        return cache.get("tagsfeed_\(media)_" + tags.joined(separator: ",")) {
+            let m = FeedModel { try await api.tagsTimeline(tags, maxId: $0, onlyMedia: media) }
+            if media {
+                m.accept = { ($0.reblog ?? $0).hasVisualMedia }
+                m.maxPages = { 5 }
+            }
+            return m
+        }
+    }
+
+    /// Pixelfeds «Discover» (trender) for [range]: daily, monthly eller yearly. Én side.
+    private func discoverModel(_ range: String) -> FeedModel {
+        let api = app.api
+        return cache.get("discover_" + range) {
+            let m = FeedModel { maxId in maxId != nil ? [] : try await api.pixelfedTrending(range) }
+            m.accept = { ($0.reblog ?? $0).hasVisualMedia }
+            return m
+        }
+    }
+
     // MARK: Toppfelt
 
     private var atRoot: Bool { nav.top == nil }
@@ -430,6 +537,8 @@ struct MainView: View {
         switch nav.tab {
         case .home: return nav.selectedListId.flatMap(feedTitle) ?? L("title_home")
         case .media: return nav.mediaListId.flatMap(feedTitle) ?? L("title_media")
+        case .discover: return L("title_discover")
+        case .tags: return L("menu_tags_feed")
         case .notifications: return L("title_notifications")
         case .search: return L("title_search")
         case .profile: return L("title_profile")
@@ -502,9 +611,10 @@ struct MainView: View {
             .item(L("title_home"), icon: "house.fill", checked: selected == nil) { select(nil) },
             .item(L("menu_local_feed"), icon: "person.2.fill", checked: selected == localFeed) { select(localFeed) },
             .item(L("title_federated"), icon: "globe", checked: selected == federatedFeed) { select(federatedFeed) },
-            .separator,
-            .header(L("lists_header")),
         ]
+        // Pixelfed har ikke lister (svarer alltid med en tom liste)
+        if state.isPixelfed { return showMenu(items) }
+        items += [.separator, .header(L("lists_header"))]
         if listsModel.lists.isEmpty { items.append(.disabled(L("lists_none"))) }
         for l in listsModel.lists {
             items.append(.item(l.title, icon: "list.bullet", checked: l.id == selected) { select(l.id) })
@@ -517,21 +627,33 @@ struct MainView: View {
         if atRoot && nav.tab == .notifications {
             NewNotificationsBadge(model: notificationsModel)
         }
-        if atRoot && nav.tab == .home && nav.selectedListId == localFeed {
+        // På en emneknagg: + legger den til i emneknagg-feeden, − fjerner den
+        if case .tag(let tag)? = nav.top {
+            let added = nav.inFeed(tag)
+            TopIconButton(icon: added ? "minus.circle" : "plus.circle", help: L(added ? "tags_feed_remove" : "tags_feed_add")) {
+                nav.toggleFeedTag(tag)
+            }
+        }
+        // Emneknagg-feeden: «Om» viser emneknaggene i den
+        if atRoot && nav.tab == .tags {
+            let nav = self.nav
+            textButton(L("instance_about_button")) {
+                app.present(FeedTagsDialog(nav: nav) { tag in
+                    AppState.shared.dismissDialog()
+                    nav.push(.tag(tag))
+                })
+            }
+        }
+        // Lokal feed: i «Hjem», eller i «Bilder» på Pixelfed (som ikke har «Hjem»)
+        let localFeedShown = (nav.tab == .home && nav.selectedListId == localFeed) ||
+            (state.isPixelfed && nav.tab == .media && nav.mediaListId == localFeed)
+        if atRoot && localFeedShown {
             // Helsestatusen til tjeneren (/api/pleroma/healthcheck), bare på Pleroma med sjekken på
             if healthAvailable {
                 TopIconButton(icon: "waveform.path.ecg", help: L("health_button")) { app.present(HealthDialog()) }
             }
             // «Om»-siden til instansen brukeren er logget inn på
-            Button { nav.push(.instanceAbout) } label: {
-                Text(L("instance_about_button"))
-                    .font(.system(size: PF.body, weight: .medium))
-                    .foregroundStyle(PT.topBarText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            textButton(L("instance_about_button")) { nav.push(.instanceAbout) }
         } else if atRoot && nav.tab == .home {
             TopIconButton(icon: "bubble.left.and.bubble.right.fill", help: L("chat_button")) { nav.push(.chat) }
         }
@@ -555,6 +677,18 @@ struct MainView: View {
                 app.signal(scroll: true, refresh: true, scope: .main)
             }
         }
+    }
+
+    private func textButton(_ text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(.system(size: PF.body, weight: .medium))
+                .foregroundStyle(PT.topBarText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func showSwitcher() {
@@ -610,14 +744,11 @@ struct MainView: View {
     // MARK: Sidemeny
 
     /// Loddrett meny langs venstre kant, ovenfra og ned:
-    /// Hjem · Bilder · Varsler · Søk · Profil · Skriv – bare symbolene, uten bokser.
+    /// Hjem · Bilder · Emneknagger · Varsler · Søk · Profil · Skriv – bare symbolene, uten bokser.
+    /// Pixelfed: Bilder · Discover · Emneknagger · Varsler · Søk · Profil · Skriv.
     private var sideRail: some View {
         VStack(spacing: 0) {
-            navItem(.home)
-            navItem(.media)
-            if !wide { navItem(.notifications) }
-            navItem(.search)
-            navItem(.profile)
+            ForEach(tabs.filter { !wide || $0 != .notifications }, id: \.self) { navItem($0) }
             Button { nav.compose = ComposeArgs() } label: {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 19))

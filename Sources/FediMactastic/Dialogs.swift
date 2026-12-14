@@ -233,23 +233,27 @@ struct AccountSwitchDialog: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(auth.state.accounts) { a in
                     let active = a.key == auth.state.activeKey
+                    // Boksen har fargene i temaet brukeren har valgt, så det er lett å se hvem som er hvem.
+                    // Uten eget valg brukes det sist valgte temaet, som appen også bytter til for brukeren.
+                    let c = (active ? ThemeManager.shared.theme : AppTheme.from(a.theme ?? AppState.shared.store.theme)).colors
                     HStack(spacing: 10) {
                         Avatar(url: a.avatar, size: 40)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(a.displayName.isEmpty ? (a.acct.isEmpty ? a.handle : a.acct) : a.displayName)
-                                .bold().foregroundStyle(PT.text).lineLimit(1)
-                            Text("@" + a.handle).font(.system(size: PF.small)).foregroundStyle(PT.muted).lineLimit(1)
+                                .bold().foregroundStyle(c.topBarText.color).lineLimit(1)
+                            Text("@" + a.handle).font(.system(size: PF.small)).foregroundStyle(c.text.color.opacity(0.7)).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         if active {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(PT.topBarText)
+                                .foregroundStyle(c.topBarText.color)
                                 .help(L("switch_account_active"))
                         }
                     }
                     .padding(8)
-                    .pBorder(active ? PT.border : PT.border.opacity(0.35))
+                    .background(c.bg.color)
+                    .pBorder(c.border.color, active ? 2 : 1)
                     .contentShape(Rectangle())
                     .onTapGesture { if active { AppState.shared.dismissDialog() } else { onSelect(a.key) } }
                 }
@@ -416,6 +420,38 @@ struct HealthDialog: View {
         default:
             let s = name.replacingOccurrences(of: "_", with: " ")
             return s.prefix(1).uppercased() + s.dropFirst()
+        }
+    }
+}
+
+/// «Om» emneknagg-feeden: emneknaggene i den. Klikk åpner emneknaggen, − fjerner den fra feeden.
+struct FeedTagsDialog: View {
+    let nav: NavState
+    let onOpen: (String) -> Void
+
+    var body: some View {
+        PDialog(L("tags_feed_about_title"), buttons: [.close()]) {
+            VStack(alignment: .leading, spacing: 0) {
+                if nav.feedTags.isEmpty {
+                    Text(L("tags_feed_empty")).foregroundStyle(PT.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(nav.feedTags, id: \.self) { tag in
+                    HStack(spacing: 10) {
+                        Button { onOpen(tag) } label: {
+                            Text("#" + tag).bold().foregroundStyle(PT.link)
+                                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Button { nav.toggleFeedTag(tag, toast: false) } label: {
+                            Image(systemName: "minus.circle").font(.system(size: 17)).foregroundStyle(PT.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("tags_feed_remove"))
+                        .accessibilityLabel(L("tags_feed_remove"))
+                    }
+                }
+            }
         }
     }
 }

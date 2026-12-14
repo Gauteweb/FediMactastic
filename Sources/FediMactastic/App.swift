@@ -30,9 +30,11 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n")
         }
         CommandMenu(L("menu_go")) {
-            ForEach(MainTab.allCases, id: \.self) { t in
+            // Pixelfed: uten «Hjem», med «Discover»; hurtigtastene følger rekkefølgen i sidemenyen
+            let tabs = MainTab.tabs(pixelfed: sharedAuth.state.isPixelfed)
+            ForEach(Array(tabs.enumerated()), id: \.element) { i, t in
                 Button(t.label) { AppState.shared.send(.tab(t)) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(t.rawValue + 1)")))
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
             }
             Divider()
             Button(L("back")) { AppState.shared.send(.back) }
@@ -55,7 +57,7 @@ struct RootView: View {
                 LoginView(auth: auth)
             } else {
                 // Ny bruker: alle skjermer (og ViewModels) lages på nytt
-                MainView(auth: auth).id(state.activeKey)
+                MainView(auth: auth).id("\(state.activeKey ?? "")|\(state.isPixelfed)")
                 if state.addingAccount {
                     ZStack {
                         PT.bg.ignoresSafeArea()

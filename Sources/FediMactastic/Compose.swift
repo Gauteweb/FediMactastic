@@ -198,8 +198,12 @@ struct ComposeView: View {
     private var length: Int { text.unicodeScalars.count }
     private var over: Bool { length > maxChars }
     private var uploading: Bool { attachments.contains { $0.id == nil } }
+    private var pixelfed: Bool { app.store.isPixelfed }
+    /// Pixelfed avviser nye innlegg uten bilde eller video («Empty statuses are not allowed»); svar kan være bare tekst.
+    private var needsMedia: Bool { pixelfed && args.replyId == nil && !editing && attachments.isEmpty }
+
     private var canSend: Bool {
-        !sending && !loadingEdit && !over && !uploading && altSaving == 0 &&
+        !sending && !loadingEdit && !over && !uploading && altSaving == 0 && !needsMedia &&
             (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
     private var mentionQuery: MentionQuery? {
@@ -298,6 +302,12 @@ struct ComposeView: View {
                     .pBorder(PT.border)
                 Spacer().frame(width: 10)
                 sendButtons
+            }
+            if needsMedia {
+                Text(L("compose_pixelfed_needs_media"))
+                    .font(.system(size: PF.small))
+                    .foregroundStyle(PT.muted)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             if !attachments.isEmpty { attachmentRow }
         }
@@ -404,7 +414,8 @@ struct ComposeView: View {
             text: "", icon: visibilityIcon(visibility), enabled: !editing,
             help: L("visibility") + ": " + visibilityLabel(visibility)
         ) {
-            showMenu(visibilities.map { v in
+            // Pixelfed tillater ikke direktemeldinger som innlegg («Direct visibility is not available»)
+            showMenu(visibilities.filter { !pixelfed || $0 != "direct" }.map { v in
                 .item(visibilityLabel(v), icon: visibilityIcon(v), checked: v == visibility) { visibility = v }
             })
         }

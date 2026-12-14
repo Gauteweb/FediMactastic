@@ -257,19 +257,24 @@ struct AccountView: View {
         // «Kun media» vises som bilde-feed, slik som fanen «Bilder og video»
         StatusFeedView(model: model.feed, actions: actions, mediaCards: model.mediaOnly) {
             if let a = model.account { header(a) }
-            // Alle innlegg / Kun media – mellom profilen og innleggene
-            HStack(spacing: 8) {
-                PButton(text: L("profile_all_posts"), filled: !model.mediaOnly, expand: true) { model.setMediaOnly(false) }
-                PButton(text: L("profile_media_only"), filled: model.mediaOnly, expand: true) { model.setMediaOnly(true) }
+            // Alle innlegg / Kun media – mellom profilen og innleggene (ikke på Pixelfed: der vises alltid bildene)
+            if !pixelfed {
+                HStack(spacing: 8) {
+                    PButton(text: L("profile_all_posts"), filled: !model.mediaOnly, expand: true) { model.setMediaOnly(false) }
+                    PButton(text: L("profile_media_only"), filled: model.mediaOnly, expand: true) { model.setMediaOnly(true) }
+                }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
         }
         .task(id: model.accountId) { model.loadHeader(isMe: isMe) }
     }
 
+    private var pixelfed: Bool { AppState.shared.store.isPixelfed }
+
     private func header(_ a: Account) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !a.header.isEmpty {
+            // Uten toppbilde (alltid på Pixelfed) starter panelet rett på profilbildet
+            if a.hasHeader {
                 RemoteImage(url: a.header, fill: true)
                     .frame(maxWidth: .infinity)
                     .frame(height: 140)
@@ -312,9 +317,11 @@ struct AccountView: View {
                                 model.toggleFollow()
                             }
                             Spacer()
-                            // Legg til i liste – helt til høyre på samme linje som «Følg»
-                            PButton(text: L("lists_button"), icon: "text.badge.plus") {
-                                AppState.shared.present(ListMembershipDialog(model: model))
+                            // Legg til i liste – helt til høyre på samme linje som «Følg» (ikke på Pixelfed, som mangler lister)
+                            if !pixelfed {
+                                PButton(text: L("lists_button"), icon: "text.badge.plus") {
+                                    AppState.shared.present(ListMembershipDialog(model: model))
+                                }
                             }
                         }
                     }

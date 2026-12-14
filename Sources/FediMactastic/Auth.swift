@@ -18,6 +18,8 @@ struct AuthState {
     var canEdit = false
     /// Instansen er Pleroma (har «Om»-side med panel og tjenestevilkår).
     var isPleroma = false
+    /// Instansen er Pixelfed: «Bilder» i stedet for «Hjem», «Discover», ingen lister, nye innlegg må ha bilde.
+    var isPixelfed = false
 }
 
 /// Kan innlegg redigeres? Pleroma sier fra med «editing» i funksjonslisten sin. Mastodon og
@@ -62,6 +64,7 @@ final class AuthModel {
         s.altLimit = active?.altLimit ?? SessionStore.defaultAltLimit
         s.canEdit = editAllowed(active?.features ?? [], active?.isPleroma)
         s.isPleroma = active?.isPleroma == true
+        s.isPixelfed = active?.isPixelfed == true
         return s
     }
 
@@ -216,8 +219,10 @@ final class AuthModel {
             $0.features = features
             // Uten svar fra instansen beholdes det som ble funnet sist
             $0.isPleroma = info?.isPleroma ?? $0.isPleroma
+            $0.isPixelfed = info?.isPixelfed ?? $0.isPixelfed
         }
         let savedPleroma = store.accounts.first { $0.key == key }?.isPleroma
+        let isPixelfed = store.accounts.first { $0.key == key }?.isPixelfed == true
         // Brukeren kan ha byttet til en annen konto mens dette ble hentet
         guard store.activeKey == key else { return }
         state.me = me
@@ -227,6 +232,7 @@ final class AuthModel {
         state.altLimit = altLimit
         state.canEdit = editAllowed(features, savedPleroma)
         state.isPleroma = savedPleroma == true
+        state.isPixelfed = isPixelfed
     }
 }
 
