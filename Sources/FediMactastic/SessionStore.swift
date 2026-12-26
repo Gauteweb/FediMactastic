@@ -140,6 +140,7 @@ final class SessionStore {
     func removeAccount(_ key: String) {
         let rest = accounts.filter { $0.key != key }
         saveAccounts(rest)
+        defaults.removeObject(forKey: "drafts_" + key)
         if defaults.string(forKey: "active_account") == key { activeKey = rest.first?.key }
     }
 
@@ -154,6 +155,24 @@ final class SessionStore {
     }
     /// Den aktive brukeren er på en Pixelfed-instans.
     var isPixelfed: Bool { active?.isPixelfed == true }
+
+    /// Kladdene til den aktive brukeren, nyeste først (høyst `Draft.max`).
+    var drafts: [Draft] {
+        get {
+            guard let k = activeKey else { return [] }
+            return defaults.data(forKey: "drafts_" + k)
+                .flatMap { try? JSONDecoder().decode([Draft].self, from: $0) } ?? []
+        }
+        set {
+            guard let k = activeKey else { return }
+            let list = Array(newValue.sorted { $0.savedAt > $1.savedAt }.prefix(Draft.max))
+            if list.isEmpty {
+                defaults.removeObject(forKey: "drafts_" + k)
+            } else if let data = try? JSONEncoder().encode(list) {
+                defaults.set(data, forKey: "drafts_" + k)
+            }
+        }
+    }
 
     // MARK: Felles for alle brukere
 
@@ -194,5 +213,27 @@ final class SessionStore {
     func saveTheme(_ id: String) {
         theme = id
         if let k = activeKey { updateAccount(k) { $0.theme = id } }
+    }
+}
+
+/// En lagret kladd til et nytt innlegg. Vedlegg lagres ikke (opplastede filer utløper på tjeneren).
+struct Draft: Codable, Identifiable, Equatable {
+    static let max = 3
+
+    var id = UUID().uuidString
+    var savedAt = Date()
+    var text: String
+    var cw: String
+    var cwOn: Bool
+    var visibility: String
+    var language: String?
+    var markdown: Bool
+
+    /// Første linje med tekst (eller innholdsvarselet), kortet ned, til menyen.
+    var title: String {
+        let line = (text + "\n" + cw).split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
+        return line.count > 40 ? String(line.prefix(40)) + "…" : line
     }
 }

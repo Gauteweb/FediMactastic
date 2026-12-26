@@ -507,6 +507,15 @@ private struct ActionRow: View {
                 AppState.shared.toast(L("link_copied"))
             },
         ]
+        // Ren tekst fra innlegget; lenker beholdes i full lengde
+        let text = parseHtml(s.content).text
+        if !text.isEmpty {
+            items.append(.item(L("action_copy_text"), icon: "doc.on.doc") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                AppState.shared.toast(L("text_copied"))
+            })
+        }
         if mine && actions.canEdit {
             items.append(.item(L("action_edit"), icon: "pencil") { actions.edit(s) })
         }

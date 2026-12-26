@@ -54,9 +54,11 @@ push-varsler/timesoppsummering:
   må ha minst ett bilde eller en video.
 - Kort med lenkeforhåndsvisning, avstemninger, innholdsvarsel, «Vis alt» for lange innlegg,
   «via <app>», grønn bakgrunn for svar og omtaler til deg, egendefinerte emojier og animerte GIF-er.
-- Svar, del, favoritt, bokmerke, kopier lenke, åpne i nettleser, rediger, slett og fremhev på profilen.
+- Svar, del, favoritt, bokmerke, kopier lenke, kopier tekst, åpne i nettleser, rediger, slett og fremhev på profilen.
 - Skriv: synlighet, innholdsvarsel, opptil 4 bilder/videoer med alt-tekst (også dra-og-slipp),
   Markdown med knapper og hjelp, emojivelger, @-forslag og språk (nn, nb, en).
+  Opptil tre kladder per bruker (tekst, innholdsvarsel, synlighet, språk og Markdown). Sidemenyen
+  er synlig mens man skriver.
 - Varsler med filter «Alle / Svar» og «X nye varsler».
 - Søk etter @brukere og #emneknagger.
 - Bildevisning med zoom (klyp, dobbeltklikk), bla med piltastene og alt-tekst.

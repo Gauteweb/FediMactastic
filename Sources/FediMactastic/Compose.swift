@@ -191,6 +191,8 @@ struct ComposeView: View {
     @ViewState private var attachments: [ComposeAttachment] = []
     @ViewState private var suggestions: [Account] = []
     @ViewState private var initialized = false
+    /// Kladden som er hentet opp eller lagret i dette vinduet (lagres på nytt i samme plass).
+    @ViewState private var draftId: String?
 
     private var app: AppState { AppState.shared }
     private var editing: Bool { args.editId != nil }
@@ -422,6 +424,116 @@ struct ComposeView: View {
         if markdownSupported {
             PButton(text: L("compose_markdown"), filled: markdown) { markdown.toggle() }
         }
+        // Kladder gjelder bare nye innlegg, ikke svar og redigering
+        if draftsAllowed {
+            PButton(text: "", icon: "tray.full", filled: draftId != nil, help: L("drafts_button"), action: showDraftsMenu)
+        }
+    }
+
+    // MARK: Kladder
+
+    private var draftsAllowed: Bool { !editing && args.replyId == nil }
+
+    private var currentDraft: Draft {
+        Draft(id: draftId ?? UUID().uuidString, text: text, cw: cw, cwOn: cwOn,
+              visibility: visibility, language: language, markdown: markdown)
+    }
+
+    private var hasContent: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            (cwOn && !cw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    /// Det som står i vinduet, er ikke lagret som den gjeldende kladden.
+    private var unsaved: Bool {
+        guard hasContent else { return false }
+        guard let id = draftId, let d = app.store.drafts.first(where: { $0.id == id }) else { return true }
+        return d.text != text || d.cw != cw || d.cwOn != cwOn || d.visibility != visibility ||
+            d.language != language || d.markdown != markdown
+    }
+
+    private func showDraftsMenu() {
+        let drafts = app.store.drafts
+        let updating = draftId.map { id in drafts.contains { $0.id == id } } ?? false
+        let saveLabel = L(updating ? "drafts_update" : "drafts_save")
+        var items: [MenuEntry] = [
+            hasContent ? .item(saveLabel, icon: "square.and.arrow.down") { saveDraft() } : .disabled(saveLabel),
+            .separator,
+            .header(L("drafts_header") + " (\(drafts.count)/\(Draft.max))"),
+        ]
+        if drafts.isEmpty { items.append(.disabled(L("drafts_none"))) }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        for d in drafts {
+            let label = (d.title.isEmpty ? L("drafts_untitled") : d.title) + " · " + formatter.string(from: d.savedAt)
+            items.append(.item(label, icon: "doc.text", checked: d.id == draftId) { openDraft(d) })
+        }
+        if !drafts.isEmpty {
+            items += [.separator, .header(L("drafts_delete_header"))]
+            for d in drafts {
+                items.append(.item(d.title.isEmpty ? L("drafts_untitled") : d.title, icon: "trash",
+                                   color: PT.c.orange.ns) { deleteDraft(d) })
+            }
+        }
+        showMenu(items)
+    }
+
+    private func saveDraft() {
+        let drafts = app.store.drafts
+        let exists = draftId.map { id in drafts.contains { $0.id == id } } ?? false
+        if !exists && drafts.count >= Draft.max, let oldest = drafts.last {
+            app.present(ConfirmDialog(
+                title: String(format: L("drafts_full_title"), Draft.max),
+                text: String(format: L("drafts_full_text"), Draft.max, oldest.title.isEmpty ? L("drafts_untitled") : oldest.title),
+                confirm: L("drafts_replace"),
+                onConfirm: { storeDraft(removing: oldest.id) }
+            ))
+        } else {
+            storeDraft(removing: nil)
+        }
+    }
+
+    private func storeDraft(removing other: String?) {
+        let d = currentDraft
+        draftId = d.id
+        app.store.drafts = app.store.drafts.filter { $0.id != d.id && $0.id != other } + [d]
+        app.toast(L("drafts_saved"))
+    }
+
+    private func openDraft(_ d: Draft) {
+        guard d.id != draftId || unsaved else { return }
+        if unsaved {
+            app.present(ConfirmDialog(
+                title: L("drafts_open_title"), text: L("drafts_open_text"),
+                confirm: L("drafts_open"), onConfirm: { loadDraft(d) }
+            ))
+        } else {
+            loadDraft(d)
+        }
+    }
+
+    private func loadDraft(_ d: Draft) {
+        text = d.text
+        selection = NSRange(location: d.text.utf16.count, length: 0)
+        cw = d.cw
+        cwOn = d.cwOn
+        // Pixelfed tillater ikke direktemeldinger som innlegg
+        visibility = pixelfed && d.visibility == "direct" ? "public" : d.visibility
+        language = d.language
+        markdown = d.markdown && markdownSupported
+        draftId = d.id
+    }
+
+    private func deleteDraft(_ d: Draft) {
+        let title = d.title.isEmpty ? L("drafts_untitled") : d.title
+        app.present(ConfirmDialog(
+            title: L("drafts_delete_title"), text: String(format: L("drafts_delete_text"), title),
+            confirm: L("action_delete"), onConfirm: {
+                AppState.shared.store.drafts = AppState.shared.store.drafts.filter { $0.id != d.id }
+                if draftId == d.id { draftId = nil }
+            }
+        ))
     }
 
     @ViewBuilder
@@ -556,6 +668,8 @@ struct ComposeView: View {
                         mediaIds: mediaIds, contentType: contentType, language: language
                     )
                     if let language { app.store.language = language }
+                    // Kladden er publisert og trengs ikke lenger
+                    if let id = draftId { app.store.drafts = app.store.drafts.filter { $0.id != id } }
                     app.toast(L("compose_published"))
                 }
                 app.notifyPosted()

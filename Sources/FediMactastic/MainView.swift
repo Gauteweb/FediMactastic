@@ -201,7 +201,8 @@ struct MainView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // «Skriv nytt innlegg» dekker bare hovedkolonnen: varselkolonnen er fortsatt synlig
+            // «Skriv nytt innlegg» dekker bare hovedkolonnen til høyre for sidemenyen:
+            // sidemenyen og varselkolonnen er fortsatt synlige
             ZStack {
                 // Toppfeltet går helt ut til venstre kant, med sidemenyen under seg
                 VStack(spacing: 0) {
@@ -213,12 +214,16 @@ struct MainView: View {
                     }
                 }
                 if let args = nav.compose {
-                    ZStack {
-                        AppBackground()
-                        ComposeView(
-                            args: args, maxChars: state.maxChars, altLimit: state.altLimit,
-                            postFormats: state.postFormats, onClose: { nav.compose = nil }
-                        )
+                    HStack(spacing: 0) {
+                        // Tomt felt over sidemenyen: klikk går gjennom til menyen
+                        Color.clear.frame(width: railWidth + 1).allowsHitTesting(false)
+                        ZStack {
+                            AppBackground()
+                            ComposeView(
+                                args: args, maxChars: state.maxChars, altLimit: state.altLimit,
+                                postFormats: state.postFormats, onClose: { nav.compose = nil }
+                            )
+                        }
                     }
                     .transition(.opacity)
                 }
@@ -557,20 +562,12 @@ struct MainView: View {
     private var topBar: some View {
         VStack(spacing: 0) {
             HStack(spacing: 2) {
-                if !atRoot {
-                    TopIconButton(icon: "arrow.left", help: L("back")) { pop() }
-                }
-                if atRoot && (nav.tab == .home || nav.tab == .media) {
-                    listMenuTitle
+                // Mens man skriver dekker skrivevinduet resten: bare den tomme biten over sidemenyen vises
+                if nav.compose != nil {
+                    Spacer(minLength: 0)
                 } else {
-                    Text(title)
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(PT.topBarText)
-                        .lineLimit(1)
-                        .padding(.leading, atRoot ? 10 : 2)
+                    topBarContent
                 }
-                Spacer(minLength: 8)
-                topActions
             }
             .padding(.horizontal, 6)
             .frame(height: 50)
@@ -580,6 +577,24 @@ struct MainView: View {
         .contentShape(Rectangle())
         // Dobbeltklikk på tomt område i toppfeltet ruller listen på skjermen til toppen
         .onTapGesture(count: 2) { app.signal(scroll: true, scope: .main) }
+    }
+
+    @ViewBuilder
+    private var topBarContent: some View {
+        if !atRoot {
+            TopIconButton(icon: "arrow.left", help: L("back")) { pop() }
+        }
+        if atRoot && (nav.tab == .home || nav.tab == .media) {
+            listMenuTitle
+        } else {
+            Text(title)
+                .font(.system(size: 19, weight: .bold))
+                .foregroundStyle(PT.topBarText)
+                .lineLimit(1)
+                .padding(.leading, atRoot ? 10 : 2)
+        }
+        Spacer(minLength: 8)
+        topActions
     }
 
     /// «Hjem ▾» – klikk for å bytte mellom hjemmetidslinjen, lokal og føderert feed og egne lister.
@@ -798,6 +813,13 @@ struct MainView: View {
     /// Første klikk navigerer med en gang; et nytt klikk på samme knapp like etter er et dobbeltklikk,
     /// som ruller til toppen og laster feeden på nytt.
     private func tap(_ t: MainTab) {
+        // Mens man skriver: et klikk i sidemenyen lukker skrivevinduet og går til fanen
+        if nav.compose != nil {
+            nav.compose = nil
+            nav.go(t)
+            lastTap = nil
+            return
+        }
         let now = Date()
         let prev = lastTap
         go(t)
